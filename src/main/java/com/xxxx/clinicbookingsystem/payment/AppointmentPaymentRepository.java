@@ -1,0 +1,32 @@
+package com.xxxx.clinicbookingsystem.payment;
+
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.*;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+public interface AppointmentPaymentRepository extends JpaRepository<AppointmentPayment, Long> {
+    Optional<AppointmentPayment> findByAppointmentId(Long appointmentId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from AppointmentPayment p where p.id = :id")
+    Optional<AppointmentPayment> lockById(Long id);
+
+    interface DailyRevenue {
+        LocalDate getDay();
+        long getCount();
+        long getAmount();
+    }
+
+    @Query("""
+            select cast(p.paidAt as LocalDate) as day, count(p) as count, sum(p.amountVnd) as amount
+            from AppointmentPayment p
+            where p.paidAt >= :from and p.paidAt < :until
+            group by cast(p.paidAt as LocalDate)
+            order by cast(p.paidAt as LocalDate)
+            """)
+    List<DailyRevenue> dailyRevenue(LocalDateTime from, LocalDateTime until);
+}

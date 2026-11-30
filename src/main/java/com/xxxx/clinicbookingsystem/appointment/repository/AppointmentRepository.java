@@ -27,6 +27,21 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
     @Query("select a from Appointment a join fetch a.slot join fetch a.patient where a.doctor.id=:doctorId and a.status in ('PENDING','CONFIRMED') and a.slot.startAt<:endAt and a.slot.endAt>:startAt order by a.slot.startAt,a.id")
     List<Appointment> affected(Long doctorId, LocalDateTime startAt, LocalDateTime endAt);
 
+    interface DailyStatusCount {
+        java.time.LocalDate getDay();
+        AppointmentStatus getStatus();
+        long getTotal();
+    }
+
+    @Query("""
+            select cast(a.slot.startAt as LocalDate) as day, a.status as status, count(a) as total
+            from Appointment a
+            where a.slot.startAt >= :from and a.slot.startAt < :until
+            group by cast(a.slot.startAt as LocalDate), a.status
+            order by cast(a.slot.startAt as LocalDate), a.status
+            """)
+    List<DailyStatusCount> countByDayAndStatus(LocalDateTime from, LocalDateTime until);
+
     interface StatusCount {
         AppointmentStatus getStatus();
         long getTotal();

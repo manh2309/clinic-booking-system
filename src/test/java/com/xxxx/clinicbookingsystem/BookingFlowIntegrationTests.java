@@ -32,7 +32,7 @@ import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.*;
 
-@SpringBootTest
+@SpringBootTest(properties = { "clinic.payment.sandbox-enabled=true", "clinic.payment.merchant=TEST0001", "clinic.payment.secret=fixture-only-secret", "clinic.payment.return-url=https://example.test/appointments", "clinic.payment.fee-vnd=50000" })
 @ActiveProfiles("test")
 class BookingFlowIntegrationTests {
     @Autowired ScheduleService scheduleService;
@@ -42,7 +42,9 @@ class BookingFlowIntegrationTests {
     @Autowired SpecialtyRepository specialtyRepository;
     @Autowired DoctorRepository doctorRepository;
     @Autowired AppointmentRepository appointmentRepository;
+    @Autowired com.xxxx.clinicbookingsystem.appointment.controller.AdminAppointmentReportController reports;
     @Autowired ScheduleSlotRepository slotRepository;
+    @Autowired com.xxxx.clinicbookingsystem.payment.SandboxPaymentService paymentService;
 
     @ParameterizedTest
     @CsvSource({
@@ -52,7 +54,7 @@ class BookingFlowIntegrationTests {
             "true, true, true"
     })
     void bookingChecksDoctorAvailabilityAndPersistsOnlyOnSuccess(
-            boolean doctorActive, boolean accountActive, boolean specialtyActive) {
+            boolean doctorActive, boolean accountActive, boolean specialtyActive) throws java.io.IOException, java.security.GeneralSecurityException {
         String suffix = doctorActive + "_" + accountActive + "_" + specialtyActive;
         Account doctorAccount = account("availability_doctor_" + suffix,
                 roleRepository.findByRoleName("DOCTOR").orElseThrow());
@@ -89,6 +91,61 @@ class BookingFlowIntegrationTests {
                 assertThat(appointmentRepository.findById(response.id()).orElseThrow().getStatus())
                         .isEqualTo(AppointmentStatus.PENDING);
                 assertThat(slotRepository.findById(slotId).orElseThrow().getStatus()).isEqualTo(SlotStatus.BOOKED);
+                assertThatThrownBy(() -> reports.daily(start.toLocalDate(), start.toLocalDate()))
+                        .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+                var adminRole = roleRepository.findByRoleName("ADMIN").orElseThrow();
+                authenticate(account("availability_admin_" + suffix, adminRole));
+                var day = start.toLocalDate();
+                var summary = reports.daily(day, day).getData();
+                assertThat(summary).anyMatch(row -> row.day().equals(day)
+                        && row.status() == AppointmentStatus.PENDING && row.total() >= 1);
+                try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                        new java.io.ByteArrayInputStream(reports.export(day, day).getBody()))) {
+                    var sheet = workbook.getSheetAt(0);
+                    assertThat(sheet.getLastRowNum()).isEqualTo(summary.size() + 2);
+                    assertThat(workbook.getSheet("Doanh thu thử nghiệm")).isNotNull();
+                    for (int index = 0; index < summary.size(); index++) {
+                        var count = summary.get(index);
+                        var row = sheet.getRow(index + 3);
+                        assertThat(row.getCell(0).getStringCellValue()).isEqualTo(count.day().toString());
+                        assertThat(row.getCell(1).getStringCellValue()).isEqualTo(count.status().name());
+                        assertThat(row.getCell(2).getNumericCellValue()).isEqualTo((double) count.total());
+                    }
+                }
+                authenticate(patient);
+                assertThatThrownBy(() -> paymentService.checkout(response.id(), "127.0.0.1"))
+                        .isInstanceOf(AppException.class);
+                var completed = appointmentRepository.findById(response.id()).orElseThrow();
+                completed.setStatus(AppointmentStatus.COMPLETED);
+                appointmentRepository.saveAndFlush(completed);
+                var checkout = paymentService.checkout(response.id(), "127.0.0.1");
+                assertThat(checkout.checkoutUrl()).startsWith("https://sandbox.vnpayment.vn/")
+                        .contains("vnp_BankCode=VNPAYQR");
+                assertThat(paymentService.checkout(response.id(), "127.0.0.1").checkoutUrl())
+                        .isEqualTo(checkout.checkoutUrl());
+                var fields = new java.util.TreeMap<String, String>();
+                fields.put("vnp_TmnCode", "TEST0001");
+                fields.put("vnp_TxnRef", checkout.checkoutUrl().split("vnp_TxnRef=")[1].split("&")[0]);
+                fields.put("vnp_Amount", "5000000");
+                fields.put("vnp_ResponseCode", "00");
+                fields.put("vnp_TransactionStatus", "00");
+                fields.put("vnp_TransactionNo", "9374081");
+                fields.put("vnp_PayDate", day.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) + "094500");
+                fields.put("vnp_SecureHash", "invalid");
+                assertThat(paymentService.acknowledge(fields)).isEqualTo("97");
+                fields.remove("vnp_SecureHash");
+                var mac = javax.crypto.Mac.getInstance("HmacSHA512");
+                var utf8 = java.nio.charset.StandardCharsets.UTF_8;
+                mac.init(new javax.crypto.spec.SecretKeySpec("fixture-only-secret".getBytes(utf8), "HmacSHA512"));
+                String signedData = fields.entrySet().stream().map(entry -> entry.getKey() + "=" + entry.getValue())
+                        .collect(java.util.stream.Collectors.joining("&"));
+                fields.put("vnp_SecureHash", java.util.HexFormat.of().formatHex(mac.doFinal(signedData.getBytes(utf8))));
+                assertThat(paymentService.acknowledge(fields)).isEqualTo("00");
+                assertThat(paymentService.acknowledge(fields)).isEqualTo("02");
+                assertThat(paymentService.checkout(response.id(), "127.0.0.1").status()).isEqualTo("PAID");
+                authenticate(account("revenue_admin_" + suffix, adminRole));
+                assertThat(reports.revenue(day, day).getData()).anyMatch(row ->
+                        row.day().equals(day) && row.count() == 1 && row.amountVnd() == 50000);
             } else {
                 assertThatThrownBy(() -> appointmentService.book(new CreateAppointmentRequest(slotId)))
                         .isInstanceOfSatisfying(AppException.class, error -> {
