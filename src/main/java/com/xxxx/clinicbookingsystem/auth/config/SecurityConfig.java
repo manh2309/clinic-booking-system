@@ -66,6 +66,7 @@ public class SecurityConfig {
                                 ).permitAll()
                                 .requestMatchers("/api/v1/doctors/me", "/api/v1/doctors/me/**").hasRole("DOCTOR")
                                 .requestMatchers(HttpMethod.GET,
+                                        "/api/v1/health",
                                         "/api/v1/payments/vnpay/ipn",
                                         "/api/v1/specialties/**",
                                         "/api/v1/doctors",

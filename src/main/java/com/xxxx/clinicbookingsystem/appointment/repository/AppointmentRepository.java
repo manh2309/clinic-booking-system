@@ -37,10 +37,11 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
             select cast(a.slot.startAt as LocalDate) as day, a.status as status, count(a) as total
             from Appointment a
             where a.slot.startAt >= :from and a.slot.startAt < :until
+              and (:doctorId is null or a.doctor.id = :doctorId)
             group by cast(a.slot.startAt as LocalDate), a.status
             order by cast(a.slot.startAt as LocalDate), a.status
             """)
-    List<DailyStatusCount> countByDayAndStatus(LocalDateTime from, LocalDateTime until);
+    List<DailyStatusCount> countByDayAndStatus(LocalDateTime from, LocalDateTime until, Long doctorId);
 
     interface StatusCount {
         AppointmentStatus getStatus();

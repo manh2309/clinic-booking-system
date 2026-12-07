@@ -33,13 +33,16 @@ public class AdminAppointmentReportController {
     public record RevenueRow(LocalDate day, long count, long amountVnd) {}
 
     @GetMapping("/revenue")
-    public ApiResponse<List<RevenueRow>> revenue(@RequestParam LocalDate from, @RequestParam LocalDate to) {
+    public ApiResponse<List<RevenueRow>> revenue(
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(required = false) Long doctorId) {
         validateRange(from, to);
-        return ApiResponse.success(revenueRows(from, to));
+        return ApiResponse.success(revenueRows(from, to, doctorId));
     }
 
-    private List<RevenueRow> revenueRows(LocalDate from, LocalDate to) {
-        return payments.dailyRevenue(from.atStartOfDay(), to.plusDays(1).atStartOfDay()).stream()
+    private List<RevenueRow> revenueRows(LocalDate from, LocalDate to, Long doctorId) {
+        return payments.dailyRevenue(from.atStartOfDay(), to.plusDays(1).atStartOfDay(), doctorId).stream()
                 .map(row -> new RevenueRow(row.getDay(), row.getCount(), row.getAmount()))
                 .toList();
     }
@@ -47,13 +50,19 @@ public class AdminAppointmentReportController {
     public record DailyCount(LocalDate day, AppointmentStatus status, long total) {}
 
     @GetMapping
-    public ApiResponse<List<DailyCount>> daily(@RequestParam LocalDate from, @RequestParam LocalDate to) {
-        return ApiResponse.success(counts(from, to));
+    public ApiResponse<List<DailyCount>> daily(
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(required = false) Long doctorId) {
+        return ApiResponse.success(counts(from, to, doctorId));
     }
 
     @GetMapping("/xlsx")
-    public ResponseEntity<byte[]> export(@RequestParam LocalDate from, @RequestParam LocalDate to) throws IOException {
-        var counts = counts(from, to);
+    public ResponseEntity<byte[]> export(
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(required = false) Long doctorId) throws IOException {
+        var counts = counts(from, to, doctorId);
         try (var workbook = new XSSFWorkbook(); var buffer = new ByteArrayOutputStream()) {
             var sheet = workbook.createSheet("Lịch hẹn theo ngày");
             var period = sheet.createRow(0);
@@ -61,6 +70,10 @@ public class AdminAppointmentReportController {
             period.createCell(1).setCellValue(from.toString());
             period.createCell(2).setCellValue("Đến ngày");
             period.createCell(3).setCellValue(to.toString());
+            if (doctorId != null) {
+                period.createCell(4).setCellValue("Mã bác sĩ");
+                period.createCell(5).setCellValue(doctorId);
+            }
 
             var header = sheet.createRow(2);
             header.createCell(0).setCellValue("Ngày khám");
@@ -83,7 +96,7 @@ public class AdminAppointmentReportController {
             labels.createCell(1).setCellValue("Giao dịch thành công");
             labels.createCell(2).setCellValue("Số tiền thử nghiệm (VND)");
             int revenueRow = 1;
-            for (var item : revenueRows(from, to)) {
+            for (var item : revenueRows(from, to, doctorId)) {
                 var row = revenue.createRow(revenueRow++);
                 row.createCell(0).setCellValue(item.day().toString());
                 row.createCell(1).setCellValue(item.count());
@@ -99,9 +112,9 @@ public class AdminAppointmentReportController {
         }
     }
 
-    private List<DailyCount> counts(LocalDate from, LocalDate to) {
+    private List<DailyCount> counts(LocalDate from, LocalDate to, Long doctorId) {
         validateRange(from, to);
-        return appointments.countByDayAndStatus(from.atStartOfDay(), to.plusDays(1).atStartOfDay()).stream()
+        return appointments.countByDayAndStatus(from.atStartOfDay(), to.plusDays(1).atStartOfDay(), doctorId).stream()
                 .map(row -> new DailyCount(row.getDay(), row.getStatus(), row.getTotal()))
                 .toList();
     }

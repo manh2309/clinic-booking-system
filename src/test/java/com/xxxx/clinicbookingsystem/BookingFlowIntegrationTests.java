@@ -91,26 +91,28 @@ class BookingFlowIntegrationTests {
                 assertThat(appointmentRepository.findById(response.id()).orElseThrow().getStatus())
                         .isEqualTo(AppointmentStatus.PENDING);
                 assertThat(slotRepository.findById(slotId).orElseThrow().getStatus()).isEqualTo(SlotStatus.BOOKED);
-                assertThatThrownBy(() -> reports.daily(start.toLocalDate(), start.toLocalDate()))
+                assertThatThrownBy(() -> reports.daily(start.toLocalDate(), start.toLocalDate(), null))
                         .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
                 var adminRole = roleRepository.findByRoleName("ADMIN").orElseThrow();
                 authenticate(account("availability_admin_" + suffix, adminRole));
                 var day = start.toLocalDate();
-                var summary = reports.daily(day, day).getData();
+                var summary = reports.daily(day, day, null).getData();
                 assertThat(summary).anyMatch(row -> row.day().equals(day)
                         && row.status() == AppointmentStatus.PENDING && row.total() >= 1);
+                assertThat(reports.daily(day, day, doctor.getId()).getData()).anyMatch(row -> row.day().equals(day)
+                        && row.status() == AppointmentStatus.PENDING && row.total() == 1);
+                assertThat(reports.daily(day, day, -1L).getData()).isEmpty();
                 try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
-                        new java.io.ByteArrayInputStream(reports.export(day, day).getBody()))) {
+                        new java.io.ByteArrayInputStream(reports.export(day, day, doctor.getId()).getBody()))) {
                     var sheet = workbook.getSheetAt(0);
-                    assertThat(sheet.getLastRowNum()).isEqualTo(summary.size() + 2);
+                    assertThat(sheet.getRow(0).getCell(4).getStringCellValue()).isEqualTo("Mã bác sĩ");
+                    assertThat(sheet.getRow(0).getCell(5).getNumericCellValue()).isEqualTo((double) doctor.getId());
+                    assertThat(sheet.getLastRowNum()).isEqualTo(3);
                     assertThat(workbook.getSheet("Doanh thu thử nghiệm")).isNotNull();
-                    for (int index = 0; index < summary.size(); index++) {
-                        var count = summary.get(index);
-                        var row = sheet.getRow(index + 3);
-                        assertThat(row.getCell(0).getStringCellValue()).isEqualTo(count.day().toString());
-                        assertThat(row.getCell(1).getStringCellValue()).isEqualTo(count.status().name());
-                        assertThat(row.getCell(2).getNumericCellValue()).isEqualTo((double) count.total());
-                    }
+                    var row = sheet.getRow(3);
+                    assertThat(row.getCell(0).getStringCellValue()).isEqualTo(day.toString());
+                    assertThat(row.getCell(1).getStringCellValue()).isEqualTo(AppointmentStatus.PENDING.name());
+                    assertThat(row.getCell(2).getNumericCellValue()).isEqualTo(1.0);
                 }
                 authenticate(patient);
                 assertThatThrownBy(() -> paymentService.checkout(response.id(), "127.0.0.1"))
@@ -118,9 +120,10 @@ class BookingFlowIntegrationTests {
                 var completed = appointmentRepository.findById(response.id()).orElseThrow();
                 completed.setStatus(AppointmentStatus.COMPLETED);
                 appointmentRepository.saveAndFlush(completed);
-                var checkout = paymentService.checkout(response.id(), "127.0.0.1");
+                var checkout = paymentService.checkout(response.id(), "0:0:0:0:0:0:0:1");
                 assertThat(checkout.checkoutUrl()).startsWith("https://sandbox.vnpayment.vn/")
-                        .contains("vnp_BankCode=VNPAYQR");
+                        .contains("vnp_BankCode=VNPAYQR")
+                        .contains("vnp_IpAddr=127.0.0.1");
                 assertThat(paymentService.checkout(response.id(), "127.0.0.1").checkoutUrl())
                         .isEqualTo(checkout.checkoutUrl());
                 var fields = new java.util.TreeMap<String, String>();
@@ -144,8 +147,9 @@ class BookingFlowIntegrationTests {
                 assertThat(paymentService.acknowledge(fields)).isEqualTo("02");
                 assertThat(paymentService.checkout(response.id(), "127.0.0.1").status()).isEqualTo("PAID");
                 authenticate(account("revenue_admin_" + suffix, adminRole));
-                assertThat(reports.revenue(day, day).getData()).anyMatch(row ->
+                assertThat(reports.revenue(day, day, doctor.getId()).getData()).anyMatch(row ->
                         row.day().equals(day) && row.count() == 1 && row.amountVnd() == 50000);
+                assertThat(reports.revenue(day, day, -1L).getData()).isEmpty();
             } else {
                 assertThatThrownBy(() -> appointmentService.book(new CreateAppointmentRequest(slotId)))
                         .isInstanceOfSatisfying(AppException.class, error -> {

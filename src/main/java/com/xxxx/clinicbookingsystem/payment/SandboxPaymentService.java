@@ -95,7 +95,7 @@ public class SandboxPaymentService {
         params.put("vnp_OrderType", "other");
         params.put("vnp_Locale", "vn");
         params.put("vnp_ReturnUrl", returnUrl);
-        params.put("vnp_IpAddr", clientAddress);
+        params.put("vnp_IpAddr", normalizeIp(clientAddress));
         params.put("vnp_CreateDate", VNP_DATE.format(payment.getCreatedAt()));
         params.put("vnp_ExpireDate", VNP_DATE.format(validUntil));
         String query = encoded(params);
@@ -131,6 +131,12 @@ public class SandboxPaymentService {
             return "99";
         }
         return "00";
+    }
+
+    private static String normalizeIp(String clientAddress) {
+        if (clientAddress == null || clientAddress.isBlank()) return "127.0.0.1";
+        String ip = clientAddress.split(",")[0].trim();
+        return ("0:0:0:0:0:0:0:1".equals(ip) || "::1".equals(ip)) ? "127.0.0.1" : ip;
     }
 
     private static String encoded(Map<String, String> params) {

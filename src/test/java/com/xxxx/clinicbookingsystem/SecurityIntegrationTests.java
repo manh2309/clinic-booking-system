@@ -49,6 +49,14 @@ class SecurityIntegrationTests {
     }
 
     @Test
+    void healthEndpointIsPublicAndChecksDatabase() throws Exception {
+        mockMvc.perform(get("/api/v1/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.database").value("UP"));
+    }
+
+    @Test
     void anonymousCannotBook() throws Exception {
         mockMvc.perform(post("/api/v1/appointments")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"slotId\":1}"))

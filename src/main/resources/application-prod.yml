@@ -3,11 +3,23 @@ spring:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 15000
+      validation-timeout: 5000
+      idle-timeout: 300000
+      max-lifetime: 600000
+      keepalive-time: 120000
+      connection-test-query: SELECT 1
+
+  flyway:
+    connect-retries: 5
+    connect-retries-interval: 5
 
   jpa:
     hibernate:
       ddl-auto: validate
-
     show-sql: false
 
 springdoc:

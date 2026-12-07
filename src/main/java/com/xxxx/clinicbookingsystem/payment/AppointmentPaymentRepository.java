@@ -23,10 +23,11 @@ public interface AppointmentPaymentRepository extends JpaRepository<AppointmentP
 
     @Query("""
             select cast(p.paidAt as LocalDate) as day, count(p) as count, sum(p.amountVnd) as amount
-            from AppointmentPayment p
+            from AppointmentPayment p join Appointment a on a.id = p.appointmentId
             where p.paidAt >= :from and p.paidAt < :until
+              and (:doctorId is null or a.doctor.id = :doctorId)
             group by cast(p.paidAt as LocalDate)
             order by cast(p.paidAt as LocalDate)
             """)
-    List<DailyRevenue> dailyRevenue(LocalDateTime from, LocalDateTime until);
+    List<DailyRevenue> dailyRevenue(LocalDateTime from, LocalDateTime until, Long doctorId);
 }
