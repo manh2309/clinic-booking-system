@@ -82,7 +82,8 @@ public class VisitService {
         var v = visits.lockForAppointment(appointmentId).orElseThrow(() -> new AppException(ErrorCode.VISIT_REQUIRED));
         if (v.getStatus() == IN_PROGRESS) return response(v);
         if (v.getStatus() != WAITING) throw new AppException(ErrorCode.VISIT_NOT_WAITING);
-        if (!now().toLocalDate().equals(a.getSlot().getStartAt().toLocalDate()) || now().isBefore(a.getSlot().getStartAt()))
+        if (!now().toLocalDate().equals(a.getSlot().getStartAt().toLocalDate())
+                || now().isBefore(a.getSlot().getStartAt().minusMinutes(30)))
             throw new AppException(ErrorCode.INVALID_APPOINTMENT_STATUS);
         requireAvailable(a);
         if (visits.lockActive(a.getDoctor().getId()).isPresent()) throw new AppException(ErrorCode.DOCTOR_BUSY);

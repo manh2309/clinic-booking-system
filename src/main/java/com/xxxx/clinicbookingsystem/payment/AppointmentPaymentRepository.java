@@ -11,6 +11,12 @@ import java.util.Optional;
 public interface AppointmentPaymentRepository extends JpaRepository<AppointmentPayment, Long> {
     Optional<AppointmentPayment> findByAppointmentId(Long appointmentId);
 
+    List<AppointmentPayment> findByAppointmentIdIn(List<Long> appointmentIds);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from AppointmentPayment p where p.appointmentId = :appointmentId")
+    Optional<AppointmentPayment> lockByAppointmentId(Long appointmentId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from AppointmentPayment p where p.id = :id")
     Optional<AppointmentPayment> lockById(Long id);

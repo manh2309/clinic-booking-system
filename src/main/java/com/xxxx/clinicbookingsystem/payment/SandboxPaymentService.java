@@ -73,14 +73,17 @@ public class SandboxPaymentService {
         if (appointment.getStatus() != AppointmentStatus.COMPLETED) {
             throw new AppException(ErrorCode.INVALID_APPOINTMENT_STATUS);
         }
-        var payment = payments.findByAppointmentId(appointmentId).orElseGet(() ->
-                payments.saveAndFlush(new AppointmentPayment(appointmentId, fee, LocalDateTime.now(clock))));
+        var now = LocalDateTime.now(clock);
+        var payment = payments.lockByAppointmentId(appointmentId).orElseGet(() ->
+                payments.saveAndFlush(new AppointmentPayment(appointmentId, fee, now)));
         if (payment.getPaidAt() != null) {
             return new Checkout(payment.getAmountVnd(), "PAID", null);
         }
         var validUntil = payment.getCreatedAt().plusMinutes(CHECKOUT_MINUTES);
-        if (!LocalDateTime.now(clock).isBefore(validUntil)) {
-            return new Checkout(payment.getAmountVnd(), "EXPIRED", null);
+        if (!now.isBefore(validUntil)) {
+            payment.renew(fee, now);
+            payments.saveAndFlush(payment);
+            validUntil = now.plusMinutes(CHECKOUT_MINUTES);
         }
 
         var params = new TreeMap<String, String>();
@@ -100,6 +103,44 @@ public class SandboxPaymentService {
         params.put("vnp_ExpireDate", VNP_DATE.format(validUntil));
         String query = encoded(params);
         return new Checkout(payment.getAmountVnd(), "PENDING", CHECKOUT + "?" + query + "&vnp_SecureHash=" + sign(query));
+    }
+
+    @Transactional
+    public Checkout confirmSandbox(long appointmentId) {
+        var appointment = appointments.lockById(appointmentId)
+                .filter(value -> value.getPatient().getId().equals(current.id()))
+                .orElseThrow(() -> new AppException(ErrorCode.APPOINTMENT_NOT_FOUND));
+        if (appointment.getStatus() != AppointmentStatus.COMPLETED) {
+            throw new AppException(ErrorCode.INVALID_APPOINTMENT_STATUS);
+        }
+        var payment = payments.lockByAppointmentId(appointmentId)
+                .orElseThrow(() -> new AppException(ErrorCode.INVALID_REQUEST));
+        if (payment.getPaidAt() != null) {
+            return new Checkout(payment.getAmountVnd(), "PAID", null);
+        }
+        var now = LocalDateTime.now(clock);
+        if (!now.isBefore(payment.getCreatedAt().plusMinutes(CHECKOUT_MINUTES))) {
+            payment.renew(fee, now);
+            payments.saveAndFlush(payment);
+        }
+        var ipn = new TreeMap<String, String>();
+        ipn.put("vnp_Amount", Long.toString(payment.getAmountVnd() * 100));
+        ipn.put("vnp_BankCode", "VNPAYQR");
+        ipn.put("vnp_Command", "pay");
+        ipn.put("vnp_CurrCode", "VND");
+        ipn.put("vnp_OrderInfo", "Phi kham lich " + appointmentId);
+        ipn.put("vnp_PayDate", VNP_DATE.format(now));
+        ipn.put("vnp_ResponseCode", "00");
+        ipn.put("vnp_TmnCode", merchant);
+        ipn.put("vnp_TransactionNo", "98" + String.format("%08d", payment.getId() % 100_000_000L));
+        ipn.put("vnp_TransactionStatus", "00");
+        ipn.put("vnp_TxnRef", payment.getId().toString());
+        ipn.put("vnp_SecureHash", sign(encoded(ipn)));
+        String code = acknowledge(ipn);
+        if (!"00".equals(code) && !"02".equals(code)) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
+        return new Checkout(payment.getAmountVnd(), "PAID", null);
     }
 
     @Transactional

@@ -31,4 +31,9 @@ public class AppointmentPayment {
         this.providerTransaction = transaction;
         this.paidAt = confirmedAt;
     }
+
+    void renew(long amountVnd, LocalDateTime renewedAt) {
+        this.amountVnd = amountVnd;
+        this.createdAt = renewedAt;
+    }
 }

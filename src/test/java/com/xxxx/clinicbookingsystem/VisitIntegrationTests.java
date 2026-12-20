@@ -103,10 +103,13 @@ class VisitIntegrationTests {
         expect(ErrorCode.DOCTOR_NOT_AVAILABLE, () -> service.checkIn(inactive.a().getId()));
     }
 
-    @Test void earlyReceptionDoesNotAllowStartingBeforeBookedTime() {
+    @Test void earlyReceptionAllowsStartingAndCompletingWhenDoctorIsIdle() {
         var f = fixture(now().plusMinutes(20)); authenticate(account("ADMIN")); service.checkIn(f.a().getId());
         authenticate(f.doctor().getAccount());
-        expect(ErrorCode.INVALID_APPOINTMENT_STATUS, () -> service.start(f.a().getId()));
+        assertThat(service.start(f.a().getId()).status()).isEqualTo(ClinicVisit.Status.IN_PROGRESS);
+        assertThat(booking.complete(f.a().getId(), new MedicalRecordRequest("Khám sớm khi bác sĩ trống lịch", null, null)).status())
+                .isEqualTo(AppointmentStatus.COMPLETED);
+        assertThat(slots.findById(f.a().getSlot().getId()).orElseThrow().getStatus()).isEqualTo(SlotStatus.BLOCKED);
     }
 
     @Test void waitingReceptionMustBeWithdrawnBeforeCancellationOrRescheduling() {

@@ -23,3 +23,11 @@ app:
       username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
       password: ${BOOTSTRAP_ADMIN_PASSWORD:Admin@123}
       email: ${BOOTSTRAP_ADMIN_EMAIL:admin@clinic.local}
+
+clinic:
+  payment:
+    sandbox-enabled: ${CLINIC_PAYMENT_SANDBOX_ENABLED:true}
+    merchant: ${CLINIC_PAYMENT_MERCHANT:CLINIC01}
+    secret: ${CLINIC_PAYMENT_SECRET:demo-vnpay-sandbox-secret-key}
+    return-url: ${CLINIC_PAYMENT_RETURN_URL:https://clinic-booking-system-web.vercel.app/patient/appointments}
+    fee-vnd: ${CLINIC_PAYMENT_FEE_VND:150000}

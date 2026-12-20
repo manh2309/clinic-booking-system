@@ -105,14 +105,18 @@ class BookingFlowIntegrationTests {
                 try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
                         new java.io.ByteArrayInputStream(reports.export(day, day, doctor.getId()).getBody()))) {
                     var sheet = workbook.getSheetAt(0);
-                    assertThat(sheet.getRow(0).getCell(4).getStringCellValue()).isEqualTo("Mã bác sĩ");
-                    assertThat(sheet.getRow(0).getCell(5).getNumericCellValue()).isEqualTo((double) doctor.getId());
-                    assertThat(sheet.getLastRowNum()).isEqualTo(3);
+                    assertThat(sheet.getRow(0).getCell(0).getStringCellValue()).contains("BÁO CÁO THỐNG KÊ LỊCH HẸN");
+                    assertThat(sheet.getRow(2).getCell(2).getStringCellValue()).isEqualTo("Mã bác sĩ");
+                    assertThat(sheet.getRow(2).getCell(3).getNumericCellValue()).isEqualTo((double) doctor.getId());
+                    assertThat(sheet.getLastRowNum()).isEqualTo(6);
                     assertThat(workbook.getSheet("Doanh thu thử nghiệm")).isNotNull();
-                    var row = sheet.getRow(3);
+                    var row = sheet.getRow(5);
                     assertThat(row.getCell(0).getStringCellValue()).isEqualTo(day.toString());
                     assertThat(row.getCell(1).getStringCellValue()).isEqualTo(AppointmentStatus.PENDING.name());
-                    assertThat(row.getCell(2).getNumericCellValue()).isEqualTo(1.0);
+                    assertThat(row.getCell(2).getStringCellValue()).isEqualTo("Chờ xác nhận");
+                    assertThat(row.getCell(3).getNumericCellValue()).isEqualTo(1.0);
+                    assertThat(sheet.getRow(6).getCell(3).getCellFormula()).isEqualTo("SUM(D6:D6)");
+                    assertThat(sheet.getRow(6).getCell(3).getNumericCellValue()).isEqualTo(1.0);
                 }
                 authenticate(patient);
                 assertThatThrownBy(() -> paymentService.checkout(response.id(), "127.0.0.1"))
@@ -120,6 +124,7 @@ class BookingFlowIntegrationTests {
                 var completed = appointmentRepository.findById(response.id()).orElseThrow();
                 completed.setStatus(AppointmentStatus.COMPLETED);
                 appointmentRepository.saveAndFlush(completed);
+                assertThat(appointmentService.mine(0, 10).content().get(0).paid()).isFalse();
                 var checkout = paymentService.checkout(response.id(), "0:0:0:0:0:0:0:1");
                 assertThat(checkout.checkoutUrl()).startsWith("https://sandbox.vnpayment.vn/")
                         .contains("vnp_BankCode=VNPAYQR")
@@ -136,20 +141,15 @@ class BookingFlowIntegrationTests {
                 fields.put("vnp_PayDate", day.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) + "094500");
                 fields.put("vnp_SecureHash", "invalid");
                 assertThat(paymentService.acknowledge(fields)).isEqualTo("97");
-                fields.remove("vnp_SecureHash");
-                var mac = javax.crypto.Mac.getInstance("HmacSHA512");
-                var utf8 = java.nio.charset.StandardCharsets.UTF_8;
-                mac.init(new javax.crypto.spec.SecretKeySpec("fixture-only-secret".getBytes(utf8), "HmacSHA512"));
-                String signedData = fields.entrySet().stream().map(entry -> entry.getKey() + "=" + entry.getValue())
-                        .collect(java.util.stream.Collectors.joining("&"));
-                fields.put("vnp_SecureHash", java.util.HexFormat.of().formatHex(mac.doFinal(signedData.getBytes(utf8))));
-                assertThat(paymentService.acknowledge(fields)).isEqualTo("00");
-                assertThat(paymentService.acknowledge(fields)).isEqualTo("02");
+                assertThat(paymentService.confirmSandbox(response.id()).status()).isEqualTo("PAID");
+                assertThat(paymentService.confirmSandbox(response.id()).status()).isEqualTo("PAID");
+                assertThat(appointmentService.mine(0, 10).content().get(0).paid()).isTrue();
                 assertThat(paymentService.checkout(response.id(), "127.0.0.1").status()).isEqualTo("PAID");
                 authenticate(account("revenue_admin_" + suffix, adminRole));
-                assertThat(reports.revenue(day, day, doctor.getId()).getData()).anyMatch(row ->
-                        row.day().equals(day) && row.count() == 1 && row.amountVnd() == 50000);
-                assertThat(reports.revenue(day, day, -1L).getData()).isEmpty();
+                var paidDay = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+                assertThat(reports.revenue(paidDay, paidDay, doctor.getId()).getData()).anyMatch(row ->
+                        row.day().equals(paidDay) && row.count() == 1 && row.amountVnd() == 50000);
+                assertThat(reports.revenue(paidDay, paidDay, -1L).getData()).isEmpty();
             } else {
                 assertThatThrownBy(() -> appointmentService.book(new CreateAppointmentRequest(slotId)))
                         .isInstanceOfSatisfying(AppException.class, error -> {

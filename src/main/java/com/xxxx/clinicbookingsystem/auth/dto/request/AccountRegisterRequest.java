@@ -14,19 +14,19 @@ import lombok.Setter;
 @Getter
 @Setter
 public class AccountRegisterRequest {
-    @NotBlank(message = "Username is required")
-    @Size(min = 4, max = 50, message = "Username must contain 4 to 50 characters")
+    @NotBlank(message = "Tên đăng nhập không được bỏ trống")
+    @Size(min = 4, max = 50, message = "Tên đăng nhập phải từ 4 đến 50 ký tự")
     private String username;
-    @NotBlank
-    @Size(min = 4, max = 100)
+    @NotBlank(message = "Họ và tên không được bỏ trống")
+    @Size(min = 4, max = 100, message = "Họ và tên phải từ 4 đến 100 ký tự")
     private String fullName;
-    @NotBlank(message = "Password is required")
-    @Size(min = 8, max = 64, message = "Password must contain 8 to 64 characters")
+    @NotBlank(message = "Mật khẩu không được bỏ trống")
+    @Size(min = 8, max = 64, message = "Mật khẩu phải từ 8 đến 64 ký tự")
     private String password;
-    @NotBlank(message = "Email is required")
-    @Email(message = "Email is invalid")
-    @Size(max = 100, message = "Email is too long")
+    @NotBlank(message = "Địa chỉ email không được bỏ trống")
+    @Email(message = "Địa chỉ email không đúng định dạng")
+    @Size(max = 100, message = "Địa chỉ email không được vượt quá 100 ký tự")
     private String email;
-    @Pattern(regexp = "^$|^[0-9+]{9,15}$", message = "Phone is invalid")
+    @Pattern(regexp = "^$|^[0-9+]{9,15}$", message = "Số điện thoại không đúng định dạng (9 đến 15 chữ số)")
     private String phone;
 }

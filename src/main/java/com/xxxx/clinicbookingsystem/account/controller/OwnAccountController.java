@@ -17,10 +17,10 @@ public class OwnAccountController {
     private final CurrentAccount current;
     private final PasswordEncoder encoder;
     public record Contact(String username, String email, String phone) {}
-    public record ContactRequest(@Pattern(regexp="^$|[0-9+(). -]{8,20}") String phone) {}
-    public record PasswordRequest(@NotBlank @Size(max=72) String currentPassword,
-                                  @NotBlank @Size(min=8,max=64) String newPassword,
-                                  @NotBlank @Size(max=64) String confirmPassword) {}
+    public record ContactRequest(@Pattern(regexp="^$|[0-9+(). -]{8,20}", message="Số điện thoại không đúng định dạng") String phone) {}
+    public record PasswordRequest(@NotBlank(message="Mật khẩu hiện tại không được bỏ trống") @Size(max=72, message="Mật khẩu hiện tại không được vượt quá 72 ký tự") String currentPassword,
+                                  @NotBlank(message="Mật khẩu mới không được bỏ trống") @Size(min=8,max=64, message="Mật khẩu mới phải từ 8 đến 64 ký tự") String newPassword,
+                                  @NotBlank(message="Mật khẩu xác nhận không được bỏ trống") @Size(max=64, message="Mật khẩu xác nhận không được vượt quá 64 ký tự") String confirmPassword) {}
 
     @GetMapping @Transactional(readOnly=true)
     public ApiResponse<Contact> mine() {

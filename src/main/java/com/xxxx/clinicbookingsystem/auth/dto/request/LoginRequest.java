@@ -11,8 +11,8 @@ import lombok.Setter;
 @Getter
 @Setter
 public class LoginRequest {
-    @NotBlank(message = "Username is required")
+    @NotBlank(message = "Tên đăng nhập không được bỏ trống")
     private String username;
-    @NotBlank(message = "Password is required")
+    @NotBlank(message = "Mật khẩu không được bỏ trống")
     private String password;
 }

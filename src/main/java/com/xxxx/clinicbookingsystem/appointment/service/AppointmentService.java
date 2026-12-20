@@ -66,6 +66,7 @@ public class AppointmentService {
     private final NotificationService notificationService;
     private final VisitService visitService;
     private final VisitRepository visitRepository;
+    private final com.xxxx.clinicbookingsystem.payment.AppointmentPaymentRepository paymentRepository;
 
     @Transactional(readOnly = true)
     public DoctorAppointmentSummary doctorSummary() {
@@ -171,7 +172,7 @@ public class AppointmentService {
         boolean confirm = appointment.getStatus() == AppointmentStatus.PENDING
                 && request.status() == AppointmentStatus.CONFIRMED && now.isBefore(appointment.getSlot().getStartAt());
         boolean complete = appointment.getStatus() == AppointmentStatus.CONFIRMED
-                && request.status() == AppointmentStatus.COMPLETED && !now.isBefore(appointment.getSlot().getStartAt());
+                && request.status() == AppointmentStatus.COMPLETED && !now.isBefore(appointment.getSlot().getStartAt().minusMinutes(30));
         boolean noShow = appointment.getStatus() == AppointmentStatus.CONFIRMED
                 && request.status() == AppointmentStatus.NO_SHOW && !now.isBefore(appointment.getSlot().getEndAt());
         if (!appointment.getDoctor().getId().equals(doctor.getId()) || (!confirm && !complete && !noShow)) {
@@ -200,7 +201,7 @@ public class AppointmentService {
         doctorService.requireAvailable(doctor);
         if (!appointment.getDoctor().getId().equals(doctor.getId())
                 || appointment.getStatus() != AppointmentStatus.CONFIRMED
-                || now().isBefore(appointment.getSlot().getStartAt())) {
+                || now().isBefore(appointment.getSlot().getStartAt().minusMinutes(30))) {
             throw new AppException(ErrorCode.INVALID_APPOINTMENT_STATUS);
         }
         if (request.diagnosis() == null || request.diagnosis().isBlank()
@@ -319,12 +320,16 @@ public class AppointmentService {
                 .filter(name -> name != null && !name.isBlank())
                 .orElse(patient.getUsername());
 
-        return toResponse(appointment, patientFullName, VisitService.summary(visitRepository.findByAppointmentId(appointment.getId()).orElse(null)));
+        boolean paid = paymentRepository.findByAppointmentId(appointment.getId())
+                .map(p -> p.getPaidAt() != null)
+                .orElse(false);
+
+        return toResponse(appointment, patientFullName, VisitService.summary(visitRepository.findByAppointmentId(appointment.getId()).orElse(null)), paid);
     }
 
     private AppointmentResponse toResponse(
             Appointment appointment,
-            String patientFullName, VisitDtos.Summary visit) {
+            String patientFullName, VisitDtos.Summary visit, boolean paid) {
 
         Account patient = appointment.getPatient();
 
@@ -338,7 +343,7 @@ public class AppointmentService {
                 appointment.getSlot().getEndAt(),
                 patientFullName,
                 patient.getPhone(),
-                appointment.getStatusReason(), visit
+                appointment.getStatusReason(), visit, paid
         );
     }
 
@@ -366,8 +371,15 @@ public class AppointmentService {
         }
 
         Map<Long, VisitDtos.Summary> visitSummaries = new HashMap<>();
-        if (!appointments.isEmpty()) visitRepository.findByAppointmentIdIn(appointments.getContent().stream().map(Appointment::getId).toList())
-                .forEach(v -> visitSummaries.put(v.getAppointment().getId(), VisitService.summary(v)));
+        java.util.Set<Long> paidIds = new java.util.HashSet<>();
+        if (!appointments.isEmpty()) {
+            var apptIds = appointments.getContent().stream().map(Appointment::getId).toList();
+            visitRepository.findByAppointmentIdIn(apptIds)
+                    .forEach(v -> visitSummaries.put(v.getAppointment().getId(), VisitService.summary(v)));
+            paymentRepository.findByAppointmentIdIn(apptIds).stream()
+                    .filter(p -> p.getPaidAt() != null)
+                    .forEach(p -> paidIds.add(p.getAppointmentId()));
+        }
         return PageResponse.from(appointments.map(appointment -> {
             Account patient = appointment.getPatient();
 
@@ -376,7 +388,7 @@ public class AppointmentService {
                     patient.getUsername()
             );
 
-            return toResponse(appointment, name, visitSummaries.get(appointment.getId()));
+            return toResponse(appointment, name, visitSummaries.get(appointment.getId()), paidIds.contains(appointment.getId()));
         }));
     }
 }

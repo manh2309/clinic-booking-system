@@ -43,7 +43,9 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler({HandlerMethodValidationException.class, MethodArgumentTypeMismatchException.class,
-            HttpMessageNotReadableException.class, ConstraintViolationException.class})
+            HttpMessageNotReadableException.class, ConstraintViolationException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class,
+            org.springframework.web.HttpRequestMethodNotSupportedException.class})
     public ResponseEntity<ApiResponse<Void>> handleInvalidRequest(Exception exception) {
         ErrorCode error = ErrorCode.INVALID_REQUEST;
         return ResponseEntity.badRequest().body(ApiResponse.error(error.getCode(), error.getMessage()));
